@@ -1,4 +1,5 @@
-%global helper_version 1.0.8
+%global helper_version 1.0.9
+%global extension_id mkgjnlllemldgamnbcgemcecicgmeaid
 %global debug_package %{nil}
 
 Name:    chromium-widevine-helper
@@ -8,6 +9,7 @@ Release: 1%{?dist}
 License: GPL-3.0-only
 URL:     https://github.com/GloriousEggroll/chromium-widevine-helper
 BuildArch: noarch
+BuildRequires: python3
 
 Source0: chromium-widevine-helper.tar.gz
 
@@ -29,6 +31,9 @@ browser profile.
 %build
 # No build step is required.
 
+%check
+python3 -m unittest discover -s tests -v
+
 %install
 %define widevine_base %{_datadir}/chromium-widevine
 %define widevinedir %{buildroot}%{widevine_base}
@@ -38,6 +43,7 @@ browser profile.
 mkdir -p %{widevinedir}/extension \
          %{widevinelibexecdir} \
          %{buildroot}%{_bindir} \
+         %{buildroot}%{_datadir}/chromium/extensions \
          %{buildroot}%{_sysconfdir}/helium/native-messaging-hosts \
          %{buildroot}%{_sysconfdir}/net.imput.helium/native-messaging-hosts \
          %{buildroot}%{_sysconfdir}/chromium/native-messaging-hosts \
@@ -74,6 +80,11 @@ cp -a extension/. %{widevinedir}/extension/
 find %{widevinedir}/extension -type d -exec chmod 755 {} +
 find %{widevinedir}/extension -type f -exec chmod 644 {} +
 
+install -m 644 Packaging/rpm/chromium-widevine.crx \
+    %{widevinedir}/chromium-widevine.crx
+install -m 644 Packaging/rpm/%{extension_id}.json \
+    %{buildroot}%{_datadir}/chromium/extensions/%{extension_id}.json
+
 ln -sf %{widevine_libexec}/chromium-widevine \
     %{buildroot}%{_bindir}/chromium-widevine
 
@@ -83,6 +94,9 @@ ln -sf %{widevine_libexec}/chromium-widevine \
 %{widevine_base}/
 %{widevine_libexec}/
 %{_bindir}/chromium-widevine
+%dir %{_datadir}/chromium
+%dir %{_datadir}/chromium/extensions
+%{_datadir}/chromium/extensions/%{extension_id}.json
 %config(noreplace) %{_sysconfdir}/helium/native-messaging-hosts/org.chromium.widevine.json
 %config(noreplace) %{_sysconfdir}/net.imput.helium/native-messaging-hosts/org.chromium.widevine.json
 %config(noreplace) %{_sysconfdir}/chromium/native-messaging-hosts/org.chromium.widevine.json

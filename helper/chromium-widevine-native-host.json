@@ -4,6 +4,7 @@
   "path": "/usr/libexec/chromium-widevine/chromium-widevine",
   "type": "stdio",
   "allowed_origins": [
-    "chrome-extension://dnnkjabdkplhcodcfjlhflpaclkccfjj/"
+    "chrome-extension://dnnkjabdkplhcodcfjlhflpaclkccfjj/",
+    "chrome-extension://mkgjnlllemldgamnbcgemcecicgmeaid/"
   ]
 }

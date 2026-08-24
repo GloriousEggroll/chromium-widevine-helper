@@ -26,7 +26,11 @@ import zipfile
 from pathlib import Path
 
 
-EXTENSION_ID = "dnnkjabdkplhcodcfjlhflpaclkccfjj"
+# The signed CRX keeps the ID assigned by the Chrome Web Store. The unpacked
+# fallback has a separate, path-derived ID at the packaged extension path.
+PACKAGED_EXTENSION_ID = "mkgjnlllemldgamnbcgemcecicgmeaid"
+BUNDLED_EXTENSION_ID = "dnnkjabdkplhcodcfjlhflpaclkccfjj"
+KNOWN_EXTENSION_IDS = frozenset((PACKAGED_EXTENSION_ID, BUNDLED_EXTENSION_ID))
 HOST_NAME = "org.chromium.widevine"
 LEGACY_HOST_NAMES = ("net.imput.helium.widevine",)
 WIDEVINE_APP_ID = "oimompecagnajdejgnnjijobebaeigek"
@@ -431,8 +435,23 @@ def _profile_has_bundled_extension(user_data_dir: Path) -> bool:
         if not isinstance(extensions, dict):
             continue
         settings = extensions.get("settings", {})
-        entry = settings.get(EXTENSION_ID) if isinstance(settings, dict) else None
+        entry = settings.get(BUNDLED_EXTENSION_ID) if isinstance(settings, dict) else None
         if isinstance(entry, dict) and _extension_entry_matches_bundled_path(entry):
+            return True
+    return False
+
+
+def _profile_has_packaged_extension(user_data_dir: Path) -> bool:
+    for pref_path in _profile_preference_files(user_data_dir):
+        prefs = _read_json(pref_path, None)
+        if not isinstance(prefs, dict):
+            continue
+        extensions = prefs.get("extensions", {})
+        if not isinstance(extensions, dict):
+            continue
+        settings = extensions.get("settings", {})
+        entry = settings.get(PACKAGED_EXTENSION_ID) if isinstance(settings, dict) else None
+        if isinstance(entry, dict):
             return True
     return False
 
@@ -495,7 +514,7 @@ def _extension_entry_is_widevine(pref_path: Path, entry: dict) -> bool:
 
 
 def _widevine_extension_ids(user_data_dir: Path) -> set[str]:
-    extension_ids = {EXTENSION_ID}
+    extension_ids = set(KNOWN_EXTENSION_IDS)
     for pref_path in _profile_preference_files(user_data_dir):
         prefs = _read_json(pref_path, None)
         if not isinstance(prefs, dict):
@@ -625,7 +644,9 @@ def _native_host_executable_path() -> str:
 
 
 def _native_host_manifest(host_path: Path | None = None, extension_ids: set[str] | None = None) -> dict:
-    allowed_extension_ids = extension_ids or {EXTENSION_ID}
+    allowed_extension_ids = set(KNOWN_EXTENSION_IDS)
+    if extension_ids:
+        allowed_extension_ids.update(extension_ids)
     return {
         "name": HOST_NAME,
         "description": "Chromium Widevine installer",
@@ -965,6 +986,9 @@ def _extension_entry_is_disabled(entry: dict) -> bool:
 
 
 def _extension_disabled_by_preferences(user_data_dir: Path) -> bool:
+    extension_ids = _widevine_extension_ids(user_data_dir)
+    disabled_extension_found = False
+
     for pref_path in _profile_preference_files(user_data_dir):
         prefs = _read_json(pref_path, None)
         if not isinstance(prefs, dict):
@@ -972,17 +996,28 @@ def _extension_disabled_by_preferences(user_data_dir: Path) -> bool:
         extensions = prefs.get("extensions", {})
         if not isinstance(extensions, dict):
             continue
-        if EXTENSION_ID in extensions.get("external_uninstalls", []):
-            return True
-        if EXTENSION_ID in extensions.get("blacklist", []):
-            return True
+
+        external_uninstalls = extensions.get("external_uninstalls", [])
+        blacklist = extensions.get("blacklist", [])
+        if any(extension_id in external_uninstalls for extension_id in extension_ids):
+            disabled_extension_found = True
+        if any(extension_id in blacklist for extension_id in extension_ids):
+            disabled_extension_found = True
+
         settings = extensions.get("settings", {})
-        entry = settings.get(EXTENSION_ID) if isinstance(settings, dict) else None
-        if not isinstance(entry, dict):
+        if not isinstance(settings, dict):
             continue
-        if _extension_entry_is_disabled(entry):
-            return True
-    return False
+
+        for extension_id in extension_ids:
+            entry = settings.get(extension_id)
+            if not isinstance(entry, dict):
+                continue
+            if _extension_entry_is_disabled(entry):
+                disabled_extension_found = True
+            else:
+                return False
+
+    return disabled_extension_found
 
 
 def _extension_manifest_version() -> str | None:
@@ -1042,8 +1077,8 @@ def _profile_lock_owner_pid(user_data_dir: Path) -> int | None:
 
 
 def _service_worker_cache_belongs_to_extension(data: bytes) -> bool:
-    extension_url = f"chrome-extension://{EXTENSION_ID}/background.js".encode("utf-8")
-    extension_id = EXTENSION_ID.encode("utf-8")
+    extension_url = f"chrome-extension://{BUNDLED_EXTENSION_ID}/background.js".encode("utf-8")
+    extension_id = BUNDLED_EXTENSION_ID.encode("utf-8")
     host_names = (HOST_NAME, *LEGACY_HOST_NAMES)
     host_needles = tuple(name.encode("utf-8") for name in host_names)
     return extension_url in data or extension_id in data or any(needle in data for needle in host_needles)
@@ -1101,7 +1136,7 @@ def _refresh_stale_extension_registration(user_data_dir: Path) -> None:
         if not isinstance(settings, dict):
             continue
 
-        entry = settings.get(EXTENSION_ID)
+        entry = settings.get(BUNDLED_EXTENSION_ID)
         if not isinstance(entry, dict):
             continue
         if _extension_entry_is_disabled(entry):
@@ -1115,7 +1150,7 @@ def _refresh_stale_extension_registration(user_data_dir: Path) -> None:
             or removed_stale_cache
             or (registered_version and registered_version != current_version)
         ):
-            del settings[EXTENSION_ID]
+            del settings[BUNDLED_EXTENSION_ID]
             _write_json(pref_path, prefs)
             changed = True
 
@@ -1173,6 +1208,7 @@ def _inject_extension_arg(args: list[str], user_data_dir: Path) -> list[str]:
         not EXTENSION_PATH.is_dir()
         or _extension_disabled_by_args(args)
         or _extension_disabled_by_preferences(user_data_dir)
+        or _profile_has_packaged_extension(user_data_dir)
     ):
         return args
 

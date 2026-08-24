@@ -12,16 +12,21 @@ into the active browser profile's `WidevineCdm` directory.
 
 - `extension/`: Chromium extension source.
 - `helper/`: Native helper script and native messaging host manifest.
-- `Packaging/rpm/`: Fedora RPM spec.
+- `Packaging/rpm/`: Fedora RPM spec, signed CRX, and system extension descriptor.
 
-## Step 1/3: Install The Helper
+## Install
 
-The extension cannot install native binaries or register native messaging hosts
-by itself. Install the helper first:
+Install Helium and the helper package. No Helium repackaging, profile edits, or
+manual extension loading are required:
 
-Fedora/Derivatives:
 ```bash
-sudo dnf install ./Packaging/rpm/result/noarch/chromium-widevine-helper-1.0.8-1.fc44.noarch.rpm
+sudo dnf install helium-bin chromium-widevine-helper
+```
+
+To test a locally built helper RPM instead:
+
+```bash
+sudo dnf install ./Packaging/rpm/result/noarch/chromium-widevine-helper-1.0.9-1.fc44.noarch.rpm
 ```
 
 The helper installs:
@@ -30,18 +35,32 @@ The helper installs:
 - `/usr/bin/chromium-widevine`
 - Native messaging host manifests for common Chromium-based browsers
 - A packaged copy of the extension under `/usr/share/chromium-widevine/extension`
+- The signed CRX at `/usr/share/chromium-widevine/chromium-widevine.crx`
+- `/usr/share/chromium/extensions/mkgjnlllemldgamnbcgemcecicgmeaid.json`
 
-After installing the helper, install the extension from the Chrome Web Store or
-load the unpacked `extension/` directory for local install.
+On startup, Helium reads Chromium's system extension directory and installs the
+local CRX into each new user profile. The CRX retains its published Chrome Web
+Store ID, `mkgjnlllemldgamnbcgemcecicgmeaid`, so it can use the system native
+messaging host immediately. The first extension installation does not contact
+the Chrome Web Store.
 
-## Step 2/3: Install The Extension Locally
+The signed CRX contains the Chrome Web Store update URL, so the browser may
+later update it from the store. The Widevine CDM itself is not bundled; enabling
+Widevine for the first time still downloads Google's official component.
+
+Because `/usr/share/chromium/extensions` is Chromium's shared external-extension
+location, other Chromium builds that use that directory can also install the
+extension.
+
+## Manual Unpacked Fallback
+
+For a browser that does not scan Chromium's system extension directory:
 
 1. Open `chrome://extensions`.
 2. Enable `Developer mode`.
 3. Click `Load unpacked`.
 4. Select the `/usr/share/chromium-widevine/extension` directory.
-
-## Step 3/3: Register the extension ID with the browser's native messaging host:
+5. Register its browser/profile-specific extension ID:
 
 ```bash
 chromium-widevine --install-native-hosts chromium
@@ -104,12 +123,9 @@ messaging host manifest format; adding Chromium native-host files is not enough.
 
 The Chrome Web Store package contains only the extension. Users still need the
 native helper installed separately because Chrome extensions cannot install
-native programs or system native messaging host manifests.
-
-WIP:
-After the Chrome Web Store assigns the final extension ID, we will add that ID to the
-native host allowlist shipped by the helper so normal Web Store users do
-not need the manual `--install-native-hosts` step.
+native programs or system native messaging host manifests. The helper's static
+allowlist includes both the published extension ID and the packaged unpacked
+fallback ID.
 
 ## Using The Extension
 
@@ -178,6 +194,10 @@ chromium-widevine --install-native-hosts chromium
 ```
 
 Then reload the extension in `chrome://extensions`.
+
+This is also the migration step for anyone who used helper 1.0.8 or older to
+create a per-user native-host manifest. A per-user manifest can take precedence
+over the newer system manifest until it is refreshed.
 
 If restart fails, confirm the helper is installed:
 
